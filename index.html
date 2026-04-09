@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RPG Master</title>
+    
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon-192x192.png">
+    
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('sw.js')
+            .then(reg => console.log("PWA: Service Worker успешно зарегистрирован", reg))
+            .catch(err => console.log("PWA: Ошибка регистрации Service Worker", err));
+        });
+      }
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "react": "https://esm.sh/react@18.2.0",
+            "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+            "lucide-react": "https://esm.sh/lucide-react@0.292.0"
+        }
+    }
+    </script>
+
+    <style>
+        body { background-color: #020617; } /* slate-950 */
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useRef } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { 
+          RefreshCw, Plus, Save, Trash2, Shield, Sword, 
+          Heart, Zap, BookOpen, X, ChevronRight, Edit3, 
+          List, Sparkles, Package, Ghost, Pencil, 
+          ShieldAlert, ShieldCheck, AlertTriangle,
+          Image as LucideImage, Search, UploadCloud
+        } from 'lucide-react';
+
+        const INITIAL_MONSTERS = [
+          { id: 1, name: "Крокодил", ability: "Засадный бросок", power: 15, range: "Рывок на 2 клетки", initiative: 12, resistance: "Режущее оружие", weakness: "Молнии", weapon: "Челюсти", hp: 120, maxHp: 120, attack: 25, defense: 10, mana: 0, maxMana: 0, trophy: "Крокодиловая кожа", effects: [], image: null },
+          { id: 2, name: "Черепаха", ability: "Глухая оборона", power: 10, range: "Ближний бой", initiative: 4, resistance: "Колющее оружие", weakness: "Переворачивание", weapon: "Панцирь/Клюв", hp: 200, maxHp: 200, attack: 15, defense: 40, mana: 0, maxMana: 0, trophy: "Прочный панцирь", effects: [], image: null },
+          { id: 3, name: "Пираньи", ability: "Неистовство стаи", power: 8, range: "Ближний бой", initiative: 18, resistance: "Магия холода", weakness: "Электричество", weapon: "Зубы", hp: 50, maxHp: 50, attack: 30, defense: 5, mana: 0, maxMana: 0, trophy: "Плавник пираньи", effects: [], image: null },
+          { id: 4, name: "Гидра", ability: "Регенерация голов", power: 25, range: "Длинные шеи", initiative: 10, resistance: "Яды и кислоты", weakness: "Огонь", weapon: "Головы", hp: 450, maxHp: 450, attack: 50, defense: 20, mana: 100, maxMana: 100, trophy: "Ядовитая железа", effects: [{ id: 1, name: "Регенерация", desc: "+10 HP в ход" }], image: null },
+          { id: 5, name: "Лич-архивариус", ability: "Печать тишины", power: 20, range: "Магическая зона", initiative: 15, resistance: "Нежить", weakness: "Святой урон", weapon: "Посох теней", hp: 300, maxHp: 300, attack: 45, defense: 15, mana: 500, maxMana: 500, trophy: "Древний манускрипт", effects: [{ id: 2, name: "Аура страха", desc: "-2 к воле" }], image: null },
+          { id: 6, name: "Мега-Мимик", ability: "Язык-гарпун", power: 30, range: "Захват цели", initiative: 8, resistance: "Физический урон", weakness: "Огонь", weapon: "Зубастый сундук", hp: 250, maxHp: 250, attack: 40, defense: 30, mana: 20, maxMana: 20, trophy: "Золотой самородок", effects: [], image: null }
+        ];
+
+        const INITIAL_WEAPONS = [
+          "Ржавый меч", "Острые клыки", "Боевой молот", "Посох хаоса", 
+          "Костяной кинжал", "Огненное дыхание", "Щупальца скверны", 
+          "Стальные когти", "Ледяное копье", "Призрачные цепи"
+        ];
+
+        const INITIAL_TROPHIES = [
+          "Золотые монеты", "Драгоценный камень", "Клык зверя", "Магическая пыль",
+          "Старая карта", "Пустая склянка", "Свиток портала", "Рунная печать"
+        ];
+
+        const App = () => {
+          const [db, setDb] = useState(() => {
+            const saved = localStorage.getItem('bestiary_db');
+            return saved ? JSON.parse(saved) : INITIAL_MONSTERS;
+          });
+          
+          const [weapons, setWeapons] = useState(() => {
+            const saved = localStorage.getItem('bestiary_weapons');
+            return saved ? JSON.parse(saved) : INITIAL_WEAPONS;
+          });
+          
+          const [trophies, setTrophies] = useState(() => {
+            const saved = localStorage.getItem('bestiary_trophies');
+            return saved ? JSON.parse(saved) : INITIAL_TROPHIES;
+          });
+
+          const [activeSlot, setActiveSlot] = useState(0);
+          const [view, setView] = useState('generator');
+          const [bestiarySubView, setBestiarySubView] = useState('monsters'); 
+          
+          const [showWeaponDropdown, setShowWeaponDropdown] = useState(false);
+          const [showTrophyDropdown, setShowTrophyDropdown] = useState(false);
+          
+          const dropdownRef = useRef(null);
+          const trophyDropdownRef = useRef(null);
+          
+          const [slots, setSlots] = useState(() => {
+            const initialDb = JSON.parse(localStorage.getItem('bestiary_db')) || INITIAL_MONSTERS;
+            return Array(5).fill(null).map(() => {
+              const m = initialDb[Math.floor(Math.random() * initialDb.length)] || INITIAL_MONSTERS[0];
+              return {
+                ...m,
+                instanceId: Math.random(),
+                count: 1,
+                currentDist: Math.floor(Math.random() * 6) + 1,
+                hp: m.hp || 100,
+                maxHp: m.maxHp || m.hp || 100,
+                mana: m.mana || 0,
+                maxMana: m.maxMana || m.mana || 0,
+                effects: m.effects ? [...m.effects.map(e => ({...e}))] : []
+              };
+            });
+          });
+          
+          const [showAddModal, setShowAddModal] = useState(false);
+          const [showSelectModal, setShowSelectModal] = useState(false);
+          const [monsterToDelete, setMonsterToDelete] = useState(null);
+          const [itemToDelete, setItemToDelete] = useState(null); 
+          const [editingMonster, setEditingMonster] = useState(null);
+
+          const [newItemName, setNewItemName] = useState("");
+          const [editingItemIndex, setEditingItemIndex] = useState(null);
+          const [editingItemValue, setEditingItemValue] = useState("");
+
+          const [searchTerm, setSearchTerm] = useState("");
+          const [showAvatarModal, setShowAvatarModal] = useState(false);
+
+          useEffect(() => { localStorage.setItem('bestiary_db', JSON.stringify(db)); }, [db]);
+          useEffect(() => { localStorage.setItem('bestiary_weapons', JSON.stringify(weapons)); }, [weapons]);
+          useEffect(() => { localStorage.setItem('bestiary_trophies', JSON.stringify(trophies)); }, [trophies]);
+
+          useEffect(() => {
+            const handleClickOutside = (event) => {
+              if (dropdownRef.current && !dropdownRef.current.contains(event.target)) setShowWeaponDropdown(false);
+              if (trophyDropdownRef.current && !trophyDropdownRef.current.contains(event.target)) setShowTrophyDropdown(false);
+            };
+            document.addEventListener("mousedown", handleClickOutside);
+            return () => document.removeEventListener("mousedown", handleClickOutside);
+          }, []);
+
+          // УСТРАНЕНА ПРОБЛЕМА С РАЗРЕШЕНИЕМ
+          const handleImageUpload = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+              const img = new Image();
+              img.onload = () => {
+                const canvas = document.createElement('canvas');
+                const MAX_SIZE = 1200; // Увеличено разрешение (было 400)
+                let width = img.width;
+                let height = img.height;
+                if (width > height) {
+                  if (width > MAX_SIZE) { height *= MAX_SIZE / width; width = MAX_SIZE; }
+                } else {
+                  if (height > MAX_SIZE) { width *= MAX_SIZE / height; height = MAX_SIZE; }
+                }
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.92); // Улучшено качество JPEG (было 0.8)
+                setEditingMonster({...editingMonster, image: dataUrl});
+              };
+              img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+          };
+
+          const setSlotMonster = (monster) => {
+            const newSlots = [...slots];
+            newSlots[activeSlot] = { 
+              ...monster, 
+              instanceId: Math.random(), 
+              count: newSlots[activeSlot].count,
+              currentDist: newSlots[activeSlot].currentDist || 1,
+              hp: monster.hp,
+              maxHp: monster.maxHp || monster.hp,
+              mana: monster.mana,
+              maxMana: monster.maxMana || monster.mana,
+              effects: monster.effects ? [...monster.effects.map(e => ({...e}))] : []
+            };
+            setSlots(newSlots);
+            setShowSelectModal(false);
+            setSearchTerm("");
+          };
+
+          const generateRandom = (slotIndex) => {
+            if (db.length === 0) return;
+            const randomMonster = db[Math.floor(Math.random() * db.length)];
+            const newSlots = [...slots];
+            newSlots[slotIndex] = { 
+              ...randomMonster, 
+              instanceId: Math.random(), 
+              count: Math.floor(Math.random() * 5) + 1,
+              currentDist: Math.floor(Math.random() * 6) + 1,
+              hp: randomMonster.hp,
+              maxHp: randomMonster.maxHp || randomMonster.hp,
+              mana: randomMonster.mana,
+              maxMana: randomMonster.maxMana || randomMonster.mana,
+              effects: randomMonster.effects ? [...randomMonster.effects.map(e => ({...e}))] : []
+            };
+            setSlots(newSlots);
+          };
+
+          const rollRandomWeapon = () => {
+            if (weapons.length === 0) return;
+            updateSlotField('weapon', weapons[Math.floor(Math.random() * weapons.length)]);
+            setShowWeaponDropdown(false);
+          };
+
+          const rollRandomTrophy = () => {
+            if (trophies.length === 0) return;
+            updateSlotField('trophy', trophies[Math.floor(Math.random() * trophies.length)]);
+            setShowTrophyDropdown(false);
+          };
+
+          const updateSlotField = (field, value) => {
+            const newSlots = [...slots];
+            newSlots[activeSlot][field] = value;
+            setSlots(newSlots);
+          };
+
+          const addEffectToSlot = () => {
+            const newSlots = [...slots];
+            const newEffect = { id: Date.now(), name: "Новый эффект", desc: "Описание..." };
+            newSlots[activeSlot].effects = [...(newSlots[activeSlot].effects || []), newEffect];
+            setSlots(newSlots);
+          };
+
+          const updateEffectInSlot = (effectId, field, value) => {
+            const newSlots = [...slots];
+            newSlots[activeSlot].effects = newSlots[activeSlot].effects.map(e => 
+              e.id === effectId ? { ...e, [field]: value } : e
+            );
+            setSlots(newSlots);
+          };
+
+          const deleteEffectInSlot = (effectId) => {
+            const newSlots = [...slots];
+            newSlots[activeSlot].effects = newSlots[activeSlot].effects.filter(e => e.id !== effectId);
+            setSlots(newSlots);
+          };
+
+          const saveToDb = (monster) => {
+            const monsterToSave = { 
+                ...monster, 
+                effects: monster.effects || [],
+                maxHp: monster.maxHp || monster.hp,
+                maxMana: monster.maxMana || monster.mana
+            };
+            if (monster.id) {
+              setDb(db.map(m => m.id === monster.id ? monsterToSave : m));
+            } else {
+              setDb([...db, { ...monsterToSave, id: Date.now() }]);
+            }
+            setEditingMonster(null);
+            setShowAddModal(false);
+          };
+
+          const confirmDelete = () => {
+            if (monsterToDelete) {
+              setDb(db.filter(m => m.id !== monsterToDelete.id));
+              setMonsterToDelete(null);
+            }
+          };
+
+          const confirmDeleteItem = () => {
+            if (itemToDelete) {
+              if (itemToDelete.type === 'arsenal') {
+                setWeapons(weapons.filter((_, i) => i !== itemToDelete.index));
+              } else {
+                setTrophies(trophies.filter((_, i) => i !== itemToDelete.index));
+              }
+              setItemToDelete(null);
+            }
+          };
+
+          const addItem = (type) => {
+            if (!newItemName.trim()) return;
+            if (type === 'arsenal') {
+              setWeapons([...weapons, newItemName.trim()]);
+            } else {
+              setTrophies([...trophies, newItemName.trim()]);
+            }
+            setNewItemName("");
+          };
+
+          const startEditItem = (index, currentVal) => {
+            setEditingItemIndex(index);
+            setEditingItemValue(currentVal);
+          };
+
+          const saveEditedItem = (type) => {
+            if (editingItemIndex === null || !editingItemValue.trim()) {
+              setEditingItemIndex(null);
+              return;
+            }
+            if (type === 'arsenal') {
+              const newWp = [...weapons];
+              newWp[editingItemIndex] = editingItemValue.trim();
+              setWeapons(newWp);
+            } else {
+              const newTr = [...trophies];
+              newTr[editingItemIndex] = editingItemValue.trim();
+              setTrophies(newTr);
+            }
+            setEditingItemIndex(null);
+          };
+
+          const current = slots[activeSlot];
+
+          return (
+            <div className="min-h-screen bg-slate-950 text-slate-100 p-2 md:p-4 font-sans selection:bg-amber-500/30">
+              <div className="max-w-4xl mx-auto">
+                <header className="flex justify-between items-center mb-6 gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="bg-amber-600 p-1.5 rounded text-white shadow-lg shadow-amber-900/20">
+                      <Sword className="w-5 h-5" />
+                    </div>
+                    <h1 className="text-xl font-black uppercase tracking-tighter italic hidden sm:block text-white">
+                      RPG <span className="text-amber-500">Master</span>
+                    </h1>
+                  </div>
+                  <nav className="flex bg-slate-900 p-1 rounded-xl border border-slate-800 shadow-inner">
+                    <button onClick={() => setView('generator')} className={`px-4 py-1.5 rounded-lg font-bold text-xs flex items-center gap-2 transition-all ${view === 'generator' ? 'bg-amber-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>
+                      <RefreshCw className="w-3.5 h-3.5" /> ГЕНЕРАТОР
+                    </button>
+                    <button onClick={() => setView('bestiary')} className={`px-4 py-1.5 rounded-lg font-bold text-xs flex items-center gap-2 transition-all ${view !== 'generator' ? 'bg-amber-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>
+                      <BookOpen className="w-3.5 h-3.5" /> БАЗА ДАННЫХ
+                    </button>
+                  </nav>
+                </header>
+
+                {view === 'generator' ? (
+                  <div className="space-y-4 animate-in fade-in zoom-in-95 duration-300">
+                    <div className="grid grid-cols-5 gap-2">
+                      {slots.map((s, i) => (
+                        <button key={i} onClick={() => setActiveSlot(i)} className={`relative py-2 px-1 rounded-lg border transition-all flex flex-col items-center justify-center ${activeSlot === i ? 'border-amber-500 bg-slate-800 ring-2 ring-amber-500/20' : 'border-slate-800 bg-slate-900/50 hover:border-slate-700'}`}>
+                          <span className="text-[9px] font-black text-slate-500 uppercase tracking-tighter">СЛОТ {i + 1}</span>
+                          <span className="font-bold text-[10px] truncate w-full text-center px-1">{s.name}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="bg-slate-900 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
+                      <div className="bg-slate-800/40 p-4 border-b border-slate-800">
+                        <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
+                          <div className="flex flex-1 gap-4 items-center w-full">
+                            <div className="flex-1">
+                              <label className="text-[9px] font-bold text-amber-500 uppercase tracking-widest block">Существо</label>
+                              <input value={current.name} onChange={(e) => updateSlotField('name', e.target.value)} className="bg-transparent text-xl font-black text-white focus:text-amber-400 outline-none w-full" />
+                            </div>
+                            
+                            <div className="flex gap-2">
+                              {/* КНОПКА ФОТО АВАТАРА */}
+                              <button 
+                                onClick={() => current.image && setShowAvatarModal(true)}
+                                className={`px-2 py-1 flex flex-col items-center justify-center rounded-lg border transition-all ${current.image ? 'bg-slate-950 border-amber-500/40 text-amber-500 hover:bg-slate-900 shadow-[0_0_10px_rgba(245,158,11,0.1)]' : 'bg-slate-950 border-slate-800 text-slate-700 cursor-not-allowed'}`}
+                              >
+                                <LucideImage className="w-4 h-4 mb-0.5" />
+                                <span className="text-[8px] font-bold uppercase tracking-tighter">Фото</span>
+                              </button>
+
+                              <div className="bg-slate-950 px-3 py-1 rounded-lg border border-slate-800 text-center">
+                                <div className="text-[9px] font-bold text-slate-500 uppercase">Кол-во</div>
+                                <input type="number" value={current.count} onChange={(e) => updateSlotField('count', parseInt(e.target.value) || 1)} className="bg-transparent w-8 text-center font-black text-amber-500 text-base outline-none" />
+                              </div>
+                              <div className="bg-slate-950 px-3 py-1 rounded-lg border border-slate-700 text-center ring-1 ring-emerald-500/20 shadow-inner">
+                                <div className="text-[9px] font-bold text-emerald-500 uppercase">Дист.</div>
+                                <input type="number" value={current.currentDist || 1} onChange={(e) => updateSlotField('currentDist', parseInt(e.target.value) || 1)} className="bg-transparent w-8 text-center font-black text-emerald-400 text-base outline-none" />
+                              </div>
+                            </div>
+                          </div>
+                          
+                          <div className="flex gap-2 w-full md:w-auto">
+                            <button onClick={() => { setShowSelectModal(true); setSearchTerm(""); }} className="flex-1 md:flex-none bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 rounded-xl transition-all flex items-center justify-center gap-2 text-xs font-bold">
+                              <List className="w-4 h-4" /> ВЫБРАТЬ МОНСТРА
+                            </button>
+                            <button onClick={() => generateRandom(activeSlot)} className="bg-amber-500 hover:bg-amber-400 text-slate-950 p-2.5 rounded-xl transition-all active:scale-90">
+                              <RefreshCw className="w-5 h-5 font-bold" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-2 mt-4">
+                          <div className="bg-slate-950/80 p-2 rounded-xl border border-slate-700/50 flex flex-col items-center col-span-1">
+                            <Heart className="w-3.5 h-3.5 text-emerald-500 mb-1" />
+                            <div className="text-[8px] font-bold text-slate-500 uppercase mb-0.5">Жизни</div>
+                            <div className="flex items-center justify-center w-full">
+                              <input type="number" value={current.hp} onChange={(e)=>updateSlotField('hp', parseInt(e.target.value) || 0)} className="bg-transparent font-black text-sm w-1/2 text-right outline-none focus:text-amber-400 pr-0.5" />
+                              <span className="text-slate-600 font-bold text-xs mx-0.5">/</span>
+                              <input type="number" value={current.maxHp} onChange={(e)=>updateSlotField('maxHp', parseInt(e.target.value) || 0)} className="bg-transparent font-black text-sm w-1/2 text-left outline-none text-slate-400 pl-0.5" />
+                            </div>
+                          </div>
+                          <div className="bg-slate-950/80 p-2 rounded-xl border border-slate-700/50 flex flex-col items-center">
+                            <Sword className="w-3.5 h-3.5 text-rose-500 mb-1" />
+                            <div className="text-[8px] font-bold text-slate-500 uppercase mb-0.5">Атака</div>
+                            <input type="number" value={current.attack} onChange={(e)=>updateSlotField('attack', parseInt(e.target.value) || 0)} className="bg-transparent font-black text-sm w-full text-center outline-none focus:text-amber-400" />
+                          </div>
+                          <div className="bg-slate-950/80 p-2 rounded-xl border border-slate-700/50 flex flex-col items-center">
+                            <Shield className="w-3.5 h-3.5 text-sky-500 mb-1" />
+                            <div className="text-[8px] font-bold text-slate-500 uppercase mb-0.5">Защита</div>
+                            <input type="number" value={current.defense} onChange={(e)=>updateSlotField('defense', parseInt(e.target.value) || 0)} className="bg-transparent font-black text-sm w-full text-center outline-none focus:text-amber-400" />
+                          </div>
+                          <div className="bg-slate-950/80 p-2 rounded-xl border border-slate-700/50 flex flex-col items-center">
+                            <Zap className="w-3.5 h-3.5 text-purple-500 mb-1" />
+                            <div className="text-[8px] font-bold text-slate-500 uppercase mb-0.5">Мана</div>
+                            <div className="flex items-center justify-center w-full">
+                              <input type="number" value={current.mana} onChange={(e)=>updateSlotField('mana', parseInt(e.target.value) || 0)} className="bg-transparent font-black text-sm w-1/2 text-right outline-none focus:text-amber-400 pr-0.5" />
+                              <span className="text-slate-600 font-bold text-xs mx-0.5">/</span>
+                              <input type="number" value={current.maxMana} onChange={(e)=>updateSlotField('maxMana', parseInt(e.target.value) || 0)} className="bg-transparent font-black text-sm w-1/2 text-left outline-none text-slate-400 pl-0.5" />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className="space-y-4">
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-2 gap-3">
+                              <div className="bg-slate-950/40 p-2 rounded-lg border border-slate-800">
+                                <label className="text-[9px] font-bold text-slate-500 uppercase block tracking-tighter">Очки (Сила)</label>
+                                <input type="number" value={current.power} onChange={(e)=>updateSlotField('power', parseInt(e.target.value) || 0)} className="w-full bg-transparent font-bold text-xs text-slate-300 outline-none" />
+                              </div>
+                              <div className="bg-slate-950/40 p-2 rounded-lg border border-slate-800">
+                                <label className="text-[9px] font-bold text-slate-500 uppercase block tracking-tighter">Инициатива</label>
+                                <input type="number" value={current.initiative} onChange={(e)=>updateSlotField('initiative', parseInt(e.target.value) || 0)} className="w-full bg-transparent font-bold text-xs text-slate-300 outline-none" />
+                              </div>
+                            </div>
+                            
+                            <div className="bg-slate-950/40 p-2 rounded-lg border border-slate-800">
+                              <label className="text-[9px] font-bold text-amber-500/70 uppercase block tracking-tighter">Боевой навык (название)</label>
+                              <input type="text" value={current.ability} onChange={(e)=>updateSlotField('ability', e.target.value)} className="w-full bg-transparent font-bold text-sm text-slate-200 outline-none placeholder:text-slate-700" placeholder="Название навыка..." />
+                            </div>
+
+                            <div className="bg-slate-950/40 p-2 rounded-lg border border-slate-800">
+                              <label className="text-[9px] font-bold text-slate-500 uppercase block tracking-tighter">Описание навыка / Применение</label>
+                              <textarea value={current.range} onChange={(e)=>updateSlotField('range', e.target.value)} className="w-full bg-transparent font-bold text-xs text-slate-400 outline-none h-12 resize-none py-1 leading-relaxed" placeholder="Детальное описание..." />
+                            </div>
+                          </div>
+
+                          <div className="bg-slate-800/30 p-3 rounded-xl border border-slate-700/50 relative" ref={dropdownRef}>
+                            <div className="flex justify-between items-center mb-1">
+                              <label className="text-[9px] font-bold text-slate-500 uppercase block">Оружие</label>
+                              <div className="flex gap-1">
+                                <button onClick={() => setShowWeaponDropdown(!showWeaponDropdown)} className="text-[8px] font-black bg-slate-700 text-slate-300 hover:text-white px-2 py-0.5 rounded transition-all flex items-center gap-1 uppercase">
+                                  <List className="w-2.5 h-2.5" /> Список
+                                </button>
+                                <button onClick={rollRandomWeapon} className="text-[8px] font-black text-amber-500 hover:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded transition-all flex items-center gap-1 uppercase">
+                                  <Sparkles className="w-2.5 h-2.5" /> Случ.
+                                </button>
+                              </div>
+                            </div>
+                            <div className="flex gap-2 items-center">
+                              <Sword className="w-3.5 h-3.5 text-slate-400" />
+                              <input value={current.weapon} onChange={(e)=>updateSlotField('weapon', e.target.value)} className="bg-transparent w-full font-bold text-xs text-slate-200 outline-none" placeholder="Оружие..." />
+                            </div>
+                            {showWeaponDropdown && (
+                              <div className="absolute left-0 bottom-full mb-2 w-full bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-20 max-h-48 overflow-y-auto custom-scrollbar p-1">
+                                {weapons.map((w, idx) => (
+                                  <button key={idx} onClick={() => { updateSlotField('weapon', w); setShowWeaponDropdown(false); }} className="w-full text-left p-2 hover:bg-amber-600 rounded-lg text-xs font-bold transition-colors">{w}</button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-1 gap-2">
+                            <div className="bg-rose-500/5 border border-rose-500/10 p-2.5 rounded-lg flex items-center gap-3">
+                              <Zap className="w-4 h-4 text-rose-500 shrink-0" />
+                              <div className="flex-1">
+                                <span className="text-[8px] font-black text-rose-500 uppercase italic block">Слабость</span>
+                                <input value={current.weakness} onChange={(e)=>updateSlotField('weakness', e.target.value)} className="bg-transparent w-full text-xs font-bold outline-none" />
+                              </div>
+                            </div>
+                            <div className="bg-sky-500/5 border border-sky-500/10 p-2.5 rounded-lg flex items-center gap-3">
+                              <Shield className="w-4 h-4 text-sky-500 shrink-0" />
+                              <div className="flex-1">
+                                <span className="text-[8px] font-black text-sky-500 uppercase italic block">Сопротивление</span>
+                                <input value={current.resistance} onChange={(e)=>updateSlotField('resistance', e.target.value)} className="bg-transparent w-full text-xs font-bold outline-none" />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="bg-amber-500/5 border border-amber-500/10 p-3 rounded-xl relative" ref={trophyDropdownRef}>
+                            <div className="flex justify-between items-center mb-1">
+                              <label className="text-[9px] font-black text-amber-500/60 uppercase block">Трофей</label>
+                              <div className="flex gap-1">
+                                <button onClick={() => setShowTrophyDropdown(!showTrophyDropdown)} className="text-[8px] font-black bg-slate-800 text-slate-400 hover:text-white px-2 py-0.5 rounded transition-all flex items-center gap-1 uppercase">
+                                  <List className="w-2.5 h-2.5" /> Список
+                                </button>
+                                <button onClick={rollRandomTrophy} className="text-[8px] font-black text-amber-500 hover:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded flex items-center gap-1 uppercase">
+                                  <Sparkles className="w-2.5 h-2.5" /> Случ.
+                                </button>
+                              </div>
+                            </div>
+                            <div className="flex gap-2 items-center">
+                              <Package className="w-4 h-4 text-amber-500" />
+                              <input value={current.trophy} onChange={(e)=>updateSlotField('trophy', e.target.value)} className="bg-transparent w-full text-sm font-bold text-amber-200 outline-none" placeholder="Ничего..." />
+                            </div>
+                            {showTrophyDropdown && (
+                              <div className="absolute left-0 bottom-full mb-2 w-full bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-20 max-h-48 overflow-y-auto custom-scrollbar p-1">
+                                {trophies.map((t, idx) => (
+                                  <button key={idx} onClick={() => { updateSlotField('trophy', t); setShowTrophyDropdown(false); }} className="w-full text-left p-2 hover:bg-amber-600 rounded-lg text-xs font-bold transition-colors">{t}</button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="col-span-full pt-4 border-t border-slate-800/60">
+                          <div className="flex justify-between items-center mb-4">
+                            <div className="flex items-center gap-2">
+                              <Ghost className="w-4 h-4 text-amber-500" />
+                              <h3 className="text-xs font-black uppercase italic text-slate-400 tracking-wider">Эффекты и состояния</h3>
+                            </div>
+                            <button onClick={addEffectToSlot} className="bg-amber-500/10 hover:bg-amber-500 text-amber-500 hover:text-slate-950 px-3 py-1.5 rounded-lg text-[10px] font-black transition-all flex items-center gap-2 border border-amber-500/20">
+                              <Plus className="w-3.5 h-3.5" /> ДОБАВИТЬ ЭФФЕКТ
+                            </button>
+                          </div>
+                          
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {current.effects && current.effects.length > 0 ? (
+                              current.effects.map((effect) => (
+                                <div key={effect.id} className="bg-slate-950/60 border border-slate-800 rounded-xl p-3 flex gap-3 group hover:border-amber-500/30 transition-all">
+                                  <div className="bg-amber-500/10 p-2 rounded-lg h-fit">
+                                    <Sparkles className="w-4 h-4 text-amber-500" />
+                                  </div>
+                                  <div className="flex-1 space-y-1">
+                                    <input value={effect.name} onChange={(e) => updateEffectInSlot(effect.id, 'name', e.target.value)} className="bg-transparent w-full text-xs font-black text-amber-400 outline-none border-b border-transparent focus:border-amber-500/20" placeholder="Название..." />
+                                    <textarea value={effect.desc} onChange={(e) => updateEffectInSlot(effect.id, 'desc', e.target.value)} className="bg-transparent w-full text-[10px] text-slate-400 outline-none resize-none h-8 leading-tight font-medium" placeholder="Описание действия..." />
+                                  </div>
+                                  <button onClick={() => deleteEffectInSlot(effect.id)} className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-rose-500/20 rounded-lg text-rose-500 transition-all self-start">
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ))
+                            ) : (
+                              <div className="col-span-full py-8 border-2 border-dashed border-slate-800 rounded-2xl flex flex-col items-center justify-center text-slate-600 bg-slate-900/20">
+                                 <span className="text-[10px] font-black uppercase tracking-widest italic">Нет активных эффектов</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="animate-in slide-in-from-bottom-4 duration-500">
+                    <div className="flex bg-slate-900 p-1 rounded-xl border border-slate-800 mb-6 inline-flex shadow-xl overflow-x-auto max-w-full">
+                      <button onClick={() => setBestiarySubView('monsters')} className={`px-6 py-2 rounded-lg font-bold text-xs transition-all whitespace-nowrap ${bestiarySubView === 'monsters' ? 'bg-amber-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}>МОНСТРЫ</button>
+                      <button onClick={() => setBestiarySubView('arsenal')} className={`px-6 py-2 rounded-lg font-bold text-xs transition-all whitespace-nowrap ${bestiarySubView === 'arsenal' ? 'bg-amber-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}>АРСЕНАЛ</button>
+                      <button onClick={() => setBestiarySubView('treasures')} className={`px-6 py-2 rounded-lg font-bold text-xs transition-all whitespace-nowrap ${bestiarySubView === 'treasures' ? 'bg-amber-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}>СОКРОВИЩА</button>
+                    </div>
+
+                    {bestiarySubView === 'monsters' && (
+                      <>
+                        <div className="flex justify-between items-center mb-6">
+                          <div>
+                            <h2 className="text-xl font-black italic uppercase">Список существ</h2>
+                            <p className="text-[10px] text-slate-500 uppercase font-bold tracking-widest italic">База шаблонов</p>
+                          </div>
+                          <button onClick={() => { setEditingMonster({ name: "Новое существо", hp: 100, maxHp: 100, attack: 10, defense: 10, mana: 0, maxMana: 0, power: 10, range: "", initiative: 10, resistance: "", weakness: "", effects: [], image: null }); setShowAddModal(true); }} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all">
+                            <Plus className="w-4 h-4" /> ДОБАВИТЬ ШАБЛОН
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          {db.map(monster => (
+                            <div key={monster.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden flex flex-col group hover:border-amber-500/30 transition-all shadow-lg">
+                              <div className="p-5 flex-1 relative">
+                                {monster.image && (
+                                  <img src={monster.image} alt="Avatar" className="absolute top-4 right-4 w-12 h-12 rounded-lg object-cover border border-slate-700 opacity-50 group-hover:opacity-100 transition-opacity" />
+                                )}
+                                <h4 className="text-lg font-black text-white uppercase italic group-hover:text-amber-500 transition-colors mb-2 pr-14">{monster.name}</h4>
+                                <div className="flex flex-wrap gap-2 text-[10px] font-black mb-4">
+                                  <span className="text-emerald-500 uppercase bg-emerald-500/10 px-2 py-1 rounded-md border border-emerald-500/20">ЖИЗНИ {monster.hp}/{monster.maxHp || monster.hp}</span>
+                                  <span className="text-rose-500 uppercase bg-rose-500/10 px-2 py-1 rounded-md border border-rose-500/20">ATK {monster.attack}</span>
+                                  <span className="text-purple-500 uppercase bg-purple-500/10 px-2 py-1 rounded-md border border-purple-500/20">МАНА {monster.mana}/{monster.maxMana || monster.mana}</span>
+                                </div>
+                                <div className="space-y-1.5 pt-3 border-t border-slate-800/50">
+                                  <div className="flex items-center gap-2 text-slate-400">
+                                    <ShieldCheck className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                                    <span className="text-[11px] font-bold truncate">{monster.resistance || "Нет сопротивлений"}</span>
+                                  </div>
+                                  <div className="flex items-center gap-2 text-slate-400">
+                                    <ShieldAlert className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                    <span className="text-[11px] font-bold truncate">{monster.weakness || "Нет слабостей"}</span>
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex border-t border-slate-800">
+                                <button onClick={() => { setEditingMonster({...monster, effects: monster.effects || []}); setShowAddModal(true); }} className="flex-1 bg-slate-800/50 hover:bg-sky-600 hover:text-white text-sky-400 p-4 transition-all flex items-center justify-center gap-2 font-black text-xs uppercase">
+                                  <Edit3 className="w-4 h-4" /> ИЗМЕНИТЬ
+                                </button>
+                                <button onClick={() => setMonsterToDelete(monster)} className="flex-1 bg-slate-800/50 hover:bg-rose-600 hover:text-white text-rose-400 p-4 transition-all flex items-center justify-center gap-2 font-black text-xs uppercase border-l border-slate-800">
+                                  <Trash2 className="w-4 h-4" /> УДАЛИТЬ
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+
+                    {(bestiarySubView === 'arsenal' || bestiarySubView === 'treasures') && (
+                      <div className="space-y-6">
+                        <div className="flex justify-between items-center">
+                          <div>
+                            <h2 className="text-xl font-black italic uppercase">
+                              {bestiarySubView === 'arsenal' ? 'Арсенал (Оружие)' : 'Сокровища (Трофеи)'}
+                            </h2>
+                            <p className="text-[10px] text-slate-500 uppercase font-bold tracking-widest italic">
+                              Управление списком {bestiarySubView === 'arsenal' ? 'оружия' : 'наград'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+                          <div className="flex gap-2 mb-6">
+                            <input 
+                              type="text" 
+                              value={newItemName}
+                              onChange={(e) => setNewItemName(e.target.value)}
+                              placeholder={bestiarySubView === 'arsenal' ? "Назовите новое оружие..." : "Назовите новый трофей..."}
+                              className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-sm font-bold text-white outline-none focus:border-amber-500 transition-all"
+                              onKeyDown={(e) => e.key === 'Enter' && addItem(bestiarySubView)}
+                            />
+                            <button 
+                              onClick={() => addItem(bestiarySubView)}
+                              className="bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 rounded-xl font-black text-xs uppercase transition-all flex items-center gap-2"
+                            >
+                              <Plus className="w-4 h-4" /> ДОБАВИТЬ
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3">
+                            {(bestiarySubView === 'arsenal' ? weapons : trophies).map((item, idx) => (
+                              <div key={idx} className="group bg-slate-950/50 border border-slate-800 hover:border-amber-500/40 rounded-2xl p-4 flex flex-col md:flex-row items-center justify-between transition-all gap-4">
+                                {editingItemIndex === idx ? (
+                                  <div className="flex-1 flex gap-2 w-full">
+                                    <input 
+                                      autoFocus
+                                      className="flex-1 bg-slate-900 border border-amber-500 rounded-xl px-4 py-3 text-sm font-bold text-white outline-none"
+                                      value={editingItemValue}
+                                      onChange={(e) => setEditingItemValue(e.target.value)}
+                                      onBlur={() => saveEditedItem(bestiarySubView)}
+                                      onKeyDown={(e) => e.key === 'Enter' && saveEditedItem(bestiarySubView)}
+                                    />
+                                    <button className="bg-emerald-600 text-white p-3 rounded-xl"><Save className="w-5 h-5"/></button>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="flex items-center gap-4 flex-1">
+                                      <div className={`p-3 rounded-xl ${bestiarySubView === 'arsenal' ? 'bg-slate-800' : 'bg-amber-500/10'}`}>
+                                        {bestiarySubView === 'arsenal' ? <Sword className="w-5 h-5 text-slate-300" /> : <Package className="w-5 h-5 text-amber-500" />}
+                                      </div>
+                                      <span className="text-lg font-black text-slate-200 uppercase italic">{item}</span>
+                                    </div>
+                                    <div className="flex gap-2 w-full md:w-auto">
+                                      <button 
+                                        onClick={() => startEditItem(idx, item)} 
+                                        className="flex-1 md:flex-none bg-slate-800 hover:bg-sky-600 hover:text-white text-sky-400 px-6 py-3 rounded-xl flex items-center justify-center gap-2 transition-all font-black text-[10px] uppercase tracking-wider"
+                                      >
+                                        <Pencil className="w-4 h-4" /> ИЗМЕНИТЬ
+                                      </button>
+                                      <button 
+                                        onClick={() => setItemToDelete({ type: bestiarySubView, index: idx, name: item })} 
+                                        className="flex-1 md:flex-none bg-slate-800 hover:bg-rose-600 hover:text-white text-rose-400 px-6 py-3 rounded-xl flex items-center justify-center gap-2 transition-all font-black text-[10px] uppercase tracking-wider"
+                                      >
+                                        <Trash2 className="w-4 h-4" /> УДАЛИТЬ
+                                      </button>
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* МОДАЛЬНОЕ ОКНО ПРЕДПРОСМОТРА АВАТАРА */}
+              {showAvatarModal && (
+                <div className="fixed inset-0 bg-slate-950/95 flex items-center justify-center p-4 z-[100] backdrop-blur-xl animate-in fade-in duration-200" onClick={() => setShowAvatarModal(false)}>
+                    <div className="bg-slate-900 rounded-2xl border border-slate-800 shadow-2xl overflow-hidden p-2 relative max-w-md w-full" onClick={e => e.stopPropagation()}>
+                        <button onClick={() => setShowAvatarModal(false)} className="absolute top-4 right-4 bg-slate-950/50 p-1.5 hover:bg-rose-500 rounded-full text-white transition-all"><X className="w-5 h-5" /></button>
+                        {current.image ? (
+                            <img src={current.image} alt={current.name} className="w-full h-auto rounded-xl object-contain max-h-[70vh]" />
+                        ) : (
+                            <div className="py-20 text-center text-slate-500 font-bold uppercase text-xs">Изображение не найдено</div>
+                        )}
+                    </div>
+                </div>
+              )}
+
+              {/* Модальные окна подтверждения удаления */}
+              {monsterToDelete && (
+                <div className="fixed inset-0 bg-slate-950/95 flex items-center justify-center p-4 z-[100] backdrop-blur-xl animate-in fade-in duration-200">
+                  <div className="bg-slate-900 w-full max-w-sm rounded-[2rem] border border-rose-500/30 shadow-2xl overflow-hidden">
+                    <div className="bg-rose-500/10 p-8 text-center border-b border-rose-500/10">
+                      <div className="bg-rose-500/20 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-rose-500/30">
+                        <Trash2 className="w-8 h-8 text-rose-500" />
+                      </div>
+                      <h3 className="text-xl font-black text-white uppercase italic tracking-tight mb-2">Удалить из базы?</h3>
+                      <p className="text-slate-400 text-sm">Существо <span className="text-white font-bold">"{monsterToDelete.name}"</span> исчезнет из списка шаблонов навсегда.</p>
+                    </div>
+                    <div className="flex">
+                      <button onClick={() => setMonsterToDelete(null)} className="flex-1 bg-slate-900 py-5 font-black text-xs uppercase text-slate-400 hover:text-white transition-colors">Отмена</button>
+                      <button onClick={confirmDelete} className="flex-1 bg-rose-600 text-white py-5 font-black text-xs uppercase hover:bg-rose-500 transition-colors">Удалить</button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {itemToDelete && (
+                <div className="fixed inset-0 bg-slate-950/95 flex items-center justify-center p-4 z-[100] backdrop-blur-xl animate-in fade-in duration-200">
+                  <div className="bg-slate-900 w-full max-w-sm rounded-[2rem] border border-rose-500/30 shadow-2xl overflow-hidden">
+                    <div className="bg-rose-500/10 p-8 text-center border-b border-rose-500/10">
+                      <div className="bg-rose-500/20 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-rose-500/30">
+                        <Trash2 className="w-8 h-8 text-rose-500" />
+                      </div>
+                      <h3 className="text-xl font-black text-white uppercase italic tracking-tight mb-2">Удалить {itemToDelete.type === 'arsenal' ? 'оружие' : 'трофей'}?</h3>
+                      <p className="text-slate-400 text-sm">Предмет <span className="text-white font-bold">"{itemToDelete.name}"</span> будет удален из списков генератора.</p>
+                    </div>
+                    <div className="flex">
+                      <button onClick={() => setItemToDelete(null)} className="flex-1 bg-slate-900 py-5 font-black text-xs uppercase text-slate-400 hover:text-white transition-colors">Отмена</button>
+                      <button onClick={confirmDeleteItem} className="flex-1 bg-rose-600 text-white py-5 font-black text-xs uppercase hover:bg-rose-500 transition-colors">Удалить</button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* МОДАЛКА ВЫБОРА МОНСТРА (С ПОИСКОМ) */}
+              {showSelectModal && (
+                <div className="fixed inset-0 bg-slate-950/95 flex items-center justify-center p-4 z-[60] backdrop-blur-xl animate-in fade-in duration-200">
+                  <div className="bg-slate-900 w-full max-w-md rounded-[1.5rem] p-5 border border-slate-800 shadow-2xl flex flex-col max-h-[80vh]">
+                    <div className="flex justify-between items-center mb-4">
+                      <h2 className="font-black text-white uppercase italic text-sm tracking-widest">Выбрать из базы</h2>
+                      <button onClick={() => { setShowSelectModal(false); setSearchTerm(""); }} className="p-1.5 hover:bg-slate-800 rounded-full text-slate-400"><X className="w-5 h-5" /></button>
+                    </div>
+                    
+                    <div className="mb-4 relative">
+                      <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                      <input 
+                        type="text" 
+                        placeholder="Поиск монстра..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-sm font-bold text-white outline-none focus:border-amber-500 transition-all"
+                      />
+                    </div>
+
+                    <div className="overflow-y-auto space-y-1.5 pr-1 custom-scrollbar">
+                      {db.filter(m => m.name.toLowerCase().includes(searchTerm.toLowerCase())).map(monster => (
+                        <button key={monster.id} onClick={() => setSlotMonster(monster)} className="w-full bg-slate-950/50 hover:bg-amber-600 border border-slate-800 p-3 rounded-xl flex justify-between items-center transition-all group">
+                          <div className="text-left flex items-center gap-3">
+                            {monster.image ? (
+                                <img src={monster.image} alt="Avatar" className="w-8 h-8 rounded object-cover border border-slate-700 group-hover:border-white/50" />
+                            ) : (
+                                <div className="w-8 h-8 rounded bg-slate-900 flex items-center justify-center border border-slate-800 group-hover:border-white/50">
+                                    <LucideImage className="w-3.5 h-3.5 text-slate-600 group-hover:text-amber-200" />
+                                </div>
+                            )}
+                            <div>
+                                <div className="text-xs font-black text-white uppercase tracking-tight group-hover:text-white">{monster.name}</div>
+                                <div className="text-[9px] text-slate-500 group-hover:text-amber-100 uppercase font-bold">ЖИЗНИ: {monster.hp}/{monster.maxHp || monster.hp} | ATK: {monster.attack}</div>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-slate-700 group-hover:text-white" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* МОДАЛКА РЕДАКТИРОВАНИЯ/ДОБАВЛЕНИЯ МОНСТРА (С АВАТАРОМ) */}
+              {showAddModal && editingMonster && (
+                <div className="fixed inset-0 bg-slate-950/90 flex items-center justify-center p-4 z-50 backdrop-blur-md animate-in fade-in duration-200">
+                  <div className="bg-slate-900 w-full max-w-xl rounded-2xl p-6 border border-slate-700 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
+                    <div className="flex justify-between items-center mb-6">
+                      <h2 className="text-lg font-black text-white uppercase italic">{editingMonster.id ? 'Изменить шаблон' : 'Новый вид'}</h2>
+                      <button onClick={() => setShowAddModal(false)} className="p-1.5 hover:bg-slate-800 rounded-full text-slate-400"><X className="w-5 h-5" /></button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      
+                      <div className="col-span-full bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-4">
+                        <div>
+                          <label className="text-[9px] font-black text-slate-500 uppercase mb-2 block tracking-widest">Аватарка монстра</label>
+                          <div className="flex gap-2">
+                            <label className="bg-slate-800 hover:bg-slate-700 cursor-pointer text-white px-3 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-2 transition-all">
+                              <UploadCloud className="w-3.5 h-3.5" /> ЗАГРУЗИТЬ
+                              <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
+                            </label>
+                            {editingMonster.image && (
+                              <button onClick={() => setEditingMonster({...editingMonster, image: null})} className="bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 px-3 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-2 transition-all">
+                                <Trash2 className="w-3.5 h-3.5" /> УДАЛИТЬ
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {editingMonster.image ? (
+                          <img src={editingMonster.image} alt="Avatar preview" className="w-14 h-14 rounded-lg object-cover border border-slate-700 shadow-md" />
+                        ) : (
+                          <div className="w-14 h-14 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-700">
+                            <LucideImage className="w-6 h-6" />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="col-span-full bg-slate-950 p-3 rounded-xl border border-slate-800">
+                        <label className="text-[9px] font-black text-slate-500 uppercase mb-1 block tracking-widest">Название вида</label>
+                        <input className="w-full bg-transparent font-bold text-amber-500 outline-none text-base" value={editingMonster.name} onChange={(e) => setEditingMonster({...editingMonster, name: e.target.value})} />
+                      </div>
+                      <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                          <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1 tracking-widest">Жизни (Тек / Макс)</label>
+                          <div className="flex items-center gap-1">
+                            <input type="number" value={editingMonster.hp || 0} onChange={(e)=>setEditingMonster({...editingMonster, hp: parseInt(e.target.value) || 0})} className="w-1/2 bg-transparent font-bold text-xs text-slate-200 outline-none border-b border-slate-800 focus:border-amber-500" />
+                            <span className="text-slate-600">/</span>
+                            <input type="number" value={editingMonster.maxHp || editingMonster.hp || 0} onChange={(e)=>setEditingMonster({...editingMonster, maxHp: parseInt(e.target.value) || 0})} className="w-1/2 bg-transparent font-bold text-xs text-slate-400 outline-none border-b border-slate-800 focus:border-amber-500" />
+                          </div>
+                      </div>
+                      <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                          <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1 tracking-widest">Мана (Тек / Макс)</label>
+                          <div className="flex items-center gap-1">
+                            <input type="number" value={editingMonster.mana || 0} onChange={(e)=>setEditingMonster({...editingMonster, mana: parseInt(e.target.value) || 0})} className="w-1/2 bg-transparent font-bold text-xs text-slate-200 outline-none border-b border-slate-800 focus:border-amber-500" />
+                            <span className="text-slate-600">/</span>
+                            <input type="number" value={editingMonster.maxMana || editingMonster.mana || 0} onChange={(e)=>setEditingMonster({...editingMonster, maxMana: parseInt(e.target.value) || 0})} className="w-1/2 bg-transparent font-bold text-xs text-slate-400 outline-none border-b border-slate-800 focus:border-amber-500" />
+                          </div>
+                      </div>
+                      {[
+                        { l: 'Боевой навык', f: 'ability' }, { l: 'Очки', f: 'power', n: true },
+                        { l: 'Атака', f: 'attack', n: true }, { l: 'Защита', f: 'defense', n: true },
+                        { l: 'Оружие', f: 'weapon' }, { l: 'Трофей', f: 'trophy' },
+                        { l: 'Сопротивление', f: 'resistance' }, { l: 'Слабость', f: 'weakness' }
+                      ].map(item => (
+                        <div key={item.f} className="bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                          <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1 tracking-widest">{item.l}</label>
+                          <input type={item.n ? 'number' : 'text'} value={editingMonster[item.f] || ''} onChange={(e)=>setEditingMonster({...editingMonster, [item.f]: item.n ? parseInt(e.target.value) || 0 : e.target.value})} className="w-full bg-transparent font-bold text-xs text-slate-200 outline-none" />
+                        </div>
+                      ))}
+                      <div className="col-span-full bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                          <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1 tracking-widest">Описание навыка</label>
+                          <textarea value={editingMonster.range || ''} onChange={(e)=>setEditingMonster({...editingMonster, range: e.target.value})} className="w-full bg-transparent font-bold text-xs text-slate-200 outline-none resize-none h-12" placeholder="Расскажите, как работает навык..." />
+                      </div>
+                    </div>
+                    
+                    <div className="mt-6 pt-4 border-t border-slate-800">
+                      <h4 className="text-[10px] font-black text-slate-500 uppercase italic mb-3">Стандартные эффекты вида</h4>
+                      <button 
+                        onClick={() => setEditingMonster({...editingMonster, effects: [...(editingMonster.effects || []), {id: Date.now(), name: "Новый эффект", desc: ""}]})}
+                        className="w-full py-2 border border-dashed border-slate-700 rounded-xl text-[10px] font-bold text-slate-500 hover:text-amber-500 hover:border-amber-500/50 transition-all mb-3"
+                      >
+                        + ДОБАВИТЬ ЭФФЕКТ В ШАБЛОН
+                      </button>
+                      <div className="space-y-2">
+                        {editingMonster.effects && editingMonster.effects.map((eff, idx) => (
+                          <div key={eff.id} className="flex gap-2 items-center bg-slate-950 p-2 rounded-lg border border-slate-800">
+                            <input placeholder="Название" className="flex-1 bg-transparent text-[10px] font-bold text-amber-500 outline-none" value={eff.name} onChange={(e) => {
+                              const newEffs = [...editingMonster.effects];
+                              newEffs[idx].name = e.target.value;
+                              setEditingMonster({...editingMonster, effects: newEffs});
+                            }} />
+                            <button onClick={() => setEditingMonster({...editingMonster, effects: editingMonster.effects.filter((_, i) => i !== idx)})} className="text-rose-500 p-1"><X className="w-3 h-3"/></button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex gap-3 mt-8">
+                      <button onClick={() => setShowAddModal(false)} className="flex-1 bg-slate-800 py-3 rounded-xl font-bold text-xs text-slate-300 transition-all hover:bg-slate-700">ОТМЕНА</button>
+                      <button onClick={() => saveToDb(editingMonster)} className="flex-1 bg-amber-600 py-3 rounded-xl font-black text-xs text-white shadow-lg transition-all active:scale-95 hover:bg-amber-500">СОХРАНИТЬ В БАЗУ</button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <style>{`
+                .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+                .custom-scrollbar::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+                .custom-scrollbar::-webkit-scrollbar-thumb { background: #f59e0b; border-radius: 10px; }
+                @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+                .animate-in { animation: fadeIn 0.3s ease-out; }
+              `}</style>
+            </div>
+          );
+        };
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
